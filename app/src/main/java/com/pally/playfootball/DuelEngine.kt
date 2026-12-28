@@ -65,6 +65,12 @@ class DuelEngine(
             Action.DRIBBLE -> doDribble(side, out, edge)
             Action.SHOOT -> doShoot(side, out, edge)
             Action.CLEAR -> doClear(side, out)
+            Action.THROUGH -> doPass(side, out, edge)
+            Action.CROSS -> doPass(side, out, edge)
+            Action.HEADER, Action.LONG_SHOT, Action.CHIP -> doShoot(side, out, edge)
+            Action.AERIAL, Action.PRESS -> doDribble(side, out, edge)
+            Action.THROW_IN -> doPass(side, out, edge)
+            else -> doPass(side, out, edge)
         }
         advanceClock(2 + random.nextInt(3), out)
         return out
