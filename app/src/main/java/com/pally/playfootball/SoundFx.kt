@@ -1,0 +1,152 @@
+package com.pally.playfootball
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.media.SoundPool
+
+class SoundFx(private val context: Context) {
+
+    private var pool: SoundPool? = null
+    private var calm: MediaPlayer? = null
+    private var excited: MediaPlayer? = null
+    private var kickId = 0
+    private var whistleId = 0
+    private var roarId = 0
+    private var oohId = 0
+    private var booId = 0
+    var enabled: Boolean = true
+    private var intensity = 0.3f
+    private var ducked = false
+    private var matchActive = false
+
+    fun init() {
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_GAME)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        val p = SoundPool.Builder().setMaxStreams(4).setAudioAttributes(attrs).build()
+        pool = p
+        kickId = p.load(context, R.raw.kick, 1)
+        whistleId = p.load(context, R.raw.whistle, 1)
+        roarId = p.load(context, R.raw.roar, 1)
+        oohId = p.load(context, R.raw.ooh, 1)
+        booId = p.load(context, R.raw.boo, 1)
+    }
+
+    fun playCue(cue: SoundCue) {
+        when (cue) {
+            SoundCue.KICK -> play(kickId, 0.85f)
+            SoundCue.WHISTLE -> play(whistleId, 0.9f)
+            SoundCue.ROAR -> play(roarId, 1.0f)
+            SoundCue.OOH -> play(oohId, 0.65f)
+            SoundCue.BOO -> play(booId, 0.6f)
+            SoundCue.NONE -> { }
+        }
+    }
+
+    private fun play(id: Int, vol: Float) {
+        if (!enabled || id == 0) return
+        try {
+            pool?.play(id, vol, vol, 1, 0, 1.0f)
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun ensurePlayers() {
+        if (calm == null) {
+            try {
+                val mp = MediaPlayer.create(context, R.raw.crowd_loop)
+                if (mp != null) {
+                    mp.isLooping = true
+                    mp.setVolume(0f, 0f)
+                    calm = mp
+                }
+            } catch (e: Exception) {
+                calm = null
+            }
+        }
+        if (excited == null) {
+            try {
+                val mp = MediaPlayer.create(context, R.raw.crowd_excited)
+                if (mp != null) {
+                    mp.isLooping = true
+                    mp.setVolume(0f, 0f)
+                    excited = mp
+                }
+            } catch (e: Exception) {
+                excited = null
+            }
+        }
+    }
+
+    fun startMatchAmbience() {
+        matchActive = true
+        if (!enabled) return
+        ensurePlayers()
+        try {
+            calm?.let { if (!it.isPlaying) it.start() }
+        } catch (e: Exception) {
+        }
+        try {
+            excited?.let { if (!it.isPlaying) it.start() }
+        } catch (e: Exception) {
+        }
+        applyVolumes()
+    }
+
+    fun stopMatchAmbience() {
+        matchActive = false
+        try {
+            calm?.let { if (it.isPlaying) it.pause() }
+        } catch (e: Exception) {
+        }
+        try {
+            excited?.let { if (it.isPlaying) it.pause() }
+        } catch (e: Exception) {
+        }
+    }
+
+    fun setIntensity(value: Float) {
+        intensity = value.coerceIn(0f, 1f)
+        applyVolumes()
+    }
+
+    fun setDucked(value: Boolean) {
+        ducked = value
+        applyVolumes()
+    }
+
+    private fun applyVolumes() {
+        val duck = if (ducked) 0.35f else 1.0f
+        val on = enabled && matchActive
+        val calmVol = if (on) (0.50f - 0.22f * intensity) * duck else 0f
+        val excVol = if (on) (((intensity - 0.45f).coerceAtLeast(0f) / 0.55f) * 0.62f * duck) else 0f
+        try {
+            calm?.setVolume(calmVol, calmVol)
+        } catch (e: Exception) {
+        }
+        try {
+            excited?.setVolume(excVol, excVol)
+        } catch (e: Exception) {
+        }
+    }
+
+    fun release() {
+        try {
+            calm?.release()
+        } catch (e: Exception) {
+        }
+        calm = null
+        try {
+            excited?.release()
+        } catch (e: Exception) {
+        }
+        excited = null
+        try {
+            pool?.release()
+        } catch (e: Exception) {
+        }
+        pool = null
+    }
+}
