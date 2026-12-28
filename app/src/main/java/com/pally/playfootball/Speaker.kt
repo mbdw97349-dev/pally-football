@@ -19,8 +19,8 @@ class Speaker(context: Context) {
     private var arabicOk = false
     private var otherOk = false
     private var otherLang = "en"
+    private var currentLang = "ar"
     var ttsEnabled = true
-    var commentaryLanguage = "ar"
     var onAnnounce: ((String) -> Unit)? = null
 
     private val am = appContext.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
@@ -65,7 +65,7 @@ class Speaker(context: Context) {
     }
 
     fun setCommentaryLanguage(lang: String) {
-        commentaryLanguage = lang
+        currentLang = lang
         if (lang == "en" || lang == "fr" || lang == "es") {
             otherLang = lang
             ensureOther()
@@ -126,7 +126,7 @@ class Speaker(context: Context) {
 
     fun say(text: String) {
         if (text.isBlank()) return
-        val wantsOther = commentaryLanguage != "ar" && !hasArabic(text)
+        val wantsOther = currentLang != "ar" && !hasArabic(text)
         if (wantsOther) {
             if (ttsEnabled && readyOther && otherOk) {
                 ttsOther?.speak(text, TextToSpeech.QUEUE_ADD, params(), "k" + System.nanoTime())

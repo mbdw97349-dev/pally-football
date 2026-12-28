@@ -18,6 +18,17 @@ class SoundFx(private val context: Context) {
     private var booId = 0
     var sfxEnabled: Boolean = true
     var musicEnabled: Boolean = true
+        set(value) {
+            field = value
+            if (value) {
+                if (musicWanted && !matchActive) startMusic()
+            } else {
+                try {
+                    music?.let { if (it.isPlaying) it.pause() }
+                } catch (e: Exception) {
+                }
+            }
+        }
     private var intensity = 0.3f
     private var ducked = false
     private var matchActive = false
@@ -107,18 +118,6 @@ class SoundFx(private val context: Context) {
         try {
             music?.let { if (it.isPlaying) it.pause() }
         } catch (e: Exception) {
-        }
-    }
-
-    fun setMusicEnabled(on: Boolean) {
-        musicEnabled = on
-        if (on) {
-            if (musicWanted && !matchActive) startMusic()
-        } else {
-            try {
-                music?.let { if (it.isPlaying) it.pause() }
-            } catch (e: Exception) {
-            }
         }
     }
 
