@@ -244,7 +244,7 @@ class MainActivity : Activity() {
         b.isAllCaps = false
         b.minHeight = dp(62)
         b.minimumHeight = dp(62)
-        b.textColor = Color.WHITE
+        b.setTextColor(Color.WHITE)
         b.backgroundTintList = ColorStateList.valueOf(accent)
         b.contentDescription = if (description.isNullOrBlank()) label else description
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
