@@ -85,7 +85,7 @@ val LATIN_TEAMS: Map<String, String> = mapOf(
     "الملعب التونسي" to "Stade Tunisien",
     "النادي البنزرتي" to "CA Bizertin",
     "اتحاد بن قردان" to "US Ben Guerdane",
-    "شبيبة الق؊روان" to "JS Kairouan",
+    "شبيبة القيروان" to "JS Kairouan",
     "المستقبل القابسي" to "Al Mustaqbal Al Qabsi",
     "الأهلي" to "Al Ahly",
     "الزمالك" to "Zamalek",
