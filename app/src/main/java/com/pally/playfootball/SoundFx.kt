@@ -10,15 +10,18 @@ class SoundFx(private val context: Context) {
     private var pool: SoundPool? = null
     private var calm: MediaPlayer? = null
     private var excited: MediaPlayer? = null
+    private var music: MediaPlayer? = null
     private var kickId = 0
     private var whistleId = 0
     private var roarId = 0
     private var oohId = 0
     private var booId = 0
-    var enabled: Boolean = true
+    var sfxEnabled: Boolean = true
+    var musicEnabled: Boolean = true
     private var intensity = 0.3f
     private var ducked = false
     private var matchActive = false
+    private var musicWanted = false
 
     fun init() {
         val attrs = AudioAttributes.Builder()
@@ -46,7 +49,7 @@ class SoundFx(private val context: Context) {
     }
 
     private fun play(id: Int, vol: Float) {
-        if (!enabled || id == 0) return
+        if (!sfxEnabled || id == 0) return
         try {
             pool?.play(id, vol, vol, 1, 0, 1.0f)
         } catch (e: Exception) {
@@ -80,9 +83,52 @@ class SoundFx(private val context: Context) {
         }
     }
 
+    fun startMusic() {
+        musicWanted = true
+        if (!musicEnabled || matchActive) return
+        try {
+            if (music == null) {
+                val mp = MediaPlayer.create(context, R.raw.music_loop)
+                if (mp != null) {
+                    mp.isLooping = true
+                    mp.setVolume(0.26f, 0.26f)
+                    music = mp
+                }
+            }
+            val mp2 = music
+            if (mp2 != null && !mp2.isPlaying) mp2.start()
+            applyVolumes()
+        } catch (e: Exception) {
+        }
+    }
+
+    fun stopMusic() {
+        musicWanted = false
+        try {
+            music?.let { if (it.isPlaying) it.pause() }
+        } catch (e: Exception) {
+        }
+    }
+
+    fun setMusicEnabled(on: Boolean) {
+        musicEnabled = on
+        if (on) {
+            if (musicWanted && !matchActive) startMusic()
+        } else {
+            try {
+                music?.let { if (it.isPlaying) it.pause() }
+            } catch (e: Exception) {
+            }
+        }
+    }
+
     fun startMatchAmbience() {
         matchActive = true
-        if (!enabled) return
+        try {
+            music?.let { if (it.isPlaying) it.pause() }
+        } catch (e: Exception) {
+        }
+        if (!sfxEnabled) return
         ensurePlayers()
         try {
             calm?.let { if (!it.isPlaying) it.start() }
@@ -105,6 +151,7 @@ class SoundFx(private val context: Context) {
             excited?.let { if (it.isPlaying) it.pause() }
         } catch (e: Exception) {
         }
+        if (musicWanted && musicEnabled) startMusic()
     }
 
     fun setIntensity(value: Float) {
@@ -118,8 +165,8 @@ class SoundFx(private val context: Context) {
     }
 
     private fun applyVolumes() {
-        val duck = if (ducked) 0.35f else 1.0f
-        val on = enabled && matchActive
+        val duck = if (ducked) 0.30f else 1.0f
+        val on = sfxEnabled && matchActive
         val calmVol = if (on) (0.50f - 0.22f * intensity) * duck else 0f
         val excVol = if (on) (((intensity - 0.45f).coerceAtLeast(0f) / 0.55f) * 0.62f * duck) else 0f
         try {
@@ -128,6 +175,11 @@ class SoundFx(private val context: Context) {
         }
         try {
             excited?.setVolume(excVol, excVol)
+        } catch (e: Exception) {
+        }
+        val mv = if (musicEnabled && musicWanted && !matchActive) (if (ducked) 0.06f else 0.26f) else 0f
+        try {
+            music?.setVolume(mv, mv)
         } catch (e: Exception) {
         }
     }
@@ -143,6 +195,11 @@ class SoundFx(private val context: Context) {
         } catch (e: Exception) {
         }
         excited = null
+        try {
+            music?.release()
+        } catch (e: Exception) {
+        }
+        music = null
         try {
             pool?.release()
         } catch (e: Exception) {

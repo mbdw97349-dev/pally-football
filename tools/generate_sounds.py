@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Synthesizes all stadium sounds for Play Football 2026.
+"""Synthesizes all stadium sounds and menu music for Play Football 2026.
 
 Pure numpy synthesis: no copyrighted recordings.
 44.1 kHz, 16-bit mono WAV, written to app/src/main/res/raw/.
@@ -213,6 +213,56 @@ def kick(seed=71):
     return x
 
 
+def music_loop(seed=81, duration=8.0):
+    """Upbeat sports theme loop in C major: pad chords, arpeggio, bass, drums."""
+    rng = np.random.default_rng(seed)
+    n = int(SR * duration)
+    bpm = 120.0
+    beat = 60.0 / bpm
+    bar = beat * 4
+    chords = [
+        (261.63, 329.63, 392.00),
+        (220.00, 261.63, 329.63),
+        (174.61, 220.00, 261.63),
+        (196.00, 246.94, 293.66),
+    ]
+    t = np.arange(n) / SR
+    bar_idx = (t // bar).astype(int) % 4
+    out = np.zeros(n)
+    for ci, c in enumerate(chords):
+        mask = bar_idx == ci
+        for f in c:
+            out[mask] += np.sin(2 * np.pi * f * t[mask]) * 0.16
+            out[mask] += np.sin(2 * np.pi * f * 2 * t[mask]) * 0.05
+            out[mask] += np.sin(2 * np.pi * (f / 2) * t[mask]) * 0.20 * np.exp(-((t[mask] % beat) / beat) * 3.0)
+        note_idx = (t[mask] / (beat / 2)).astype(int) % 3
+        arp_f = np.where(note_idx == 0, c[0] * 2, np.where(note_idx == 1, c[2] * 2, c[1] * 2))
+        arp_env = np.exp(-((t[mask] % (beat / 2)) / (beat / 2)) * 4.0)
+        out[mask] += np.sin(2 * np.pi * arp_f * t[mask]) * 0.14 * arp_env
+    for b in range(int(duration / beat)):
+        start = int(b * beat * SR)
+        if b % 2 == 0:
+            k = int(SR * 0.12)
+            tt = np.arange(k) / SR
+            freq = 120 * np.exp(-tt * 30) + 45
+            kick_s = np.sin(2 * np.pi * np.cumsum(freq) / SR) * np.exp(-tt * 18) * 0.5
+            e = min(n, start + k)
+            out[start:e] += kick_s[:e - start]
+        else:
+            k = int(SR * 0.10)
+            tt = np.arange(k) / SR
+            sn = bp(noise(k, rng) * np.exp(-tt * 45) * 0.22, 900, 6000)
+            e = min(n, start + k)
+            out[start:e] += sn[:e - start]
+        h = int(SR * 0.03)
+        ht = np.arange(h) / SR
+        hat = bp(noise(h, rng) * np.exp(-ht * 120) * 0.10, 6000, 11000)
+        e = min(n, start + h)
+        out[start:e] += hat[:e - start]
+    out = bp(out, 40, 12000)
+    return loopify(out, 0.01)
+
+
 def main():
     write_wav("crowd_loop.wav", crowd_loop(), gain=0.5)
     write_wav("crowd_excited.wav", crowd_excited(), gain=0.62)
@@ -221,6 +271,7 @@ def main():
     write_wav("boo.wav", boo(), gain=0.58)
     write_wav("whistle.wav", whistle(), gain=0.78)
     write_wav("kick.wav", kick(), gain=0.86)
+    write_wav("music_loop.wav", music_loop(), gain=0.72)
 
 
 if __name__ == "__main__":
