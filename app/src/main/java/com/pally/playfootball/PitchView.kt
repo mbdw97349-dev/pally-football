@@ -8,14 +8,13 @@ import android.graphics.RectF
 import android.view.View
 import kotlin.math.sin
 
-/** 2D pitch view for sighted players; fully described for screen readers. */
+/** 2D pitch view for sighted players only; decorative for screen readers (buttons and status text carry accessibility). */
 class PitchView(context: Context, private val eng: MatchEngine) : View(context) {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var phase = 0f
     private var running = false
-    private var lastDescTick = 0L
 
     private val userBase = arrayOf(
         0.055f to 0.50f,
@@ -29,18 +28,13 @@ class PitchView(context: Context, private val eng: MatchEngine) : View(context) 
             if (!running) return
             phase += 0.045f
             invalidate()
-            val now = System.currentTimeMillis()
-            if (now - lastDescTick > 600L) {
-                lastDescTick = now
-                contentDescription = describe()
-            }
             postOnAnimation(this)
         }
     }
 
     init {
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-        contentDescription = describe()
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        contentDescription = null
     }
 
     private fun dp(v: Float): Float = v * resources.displayMetrics.density
@@ -60,23 +54,6 @@ class PitchView(context: Context, private val eng: MatchEngine) : View(context) 
         running = false
         removeCallbacks(ticker)
         super.onDetachedFromWindow()
-    }
-
-    private fun describe(): String {
-        val user = eng.userTeam.name
-        val opp = eng.opponentTeam.name
-        val team = if (eng.userPossession) user else opp
-        val sp = eng.pendingSetPiece
-        val extra = when (sp) {
-            SetPiece.THROW_IN -> " رم ية تماس"
-            SetPiece.CORNER -> " ركلة ركنية"
-            SetPiece.FREE_KICK -> " ركلة حرة"
-            SetPiece.GOAL_KICK -> " ركلة مرمى"
-            SetPiece.PENALTY -> " ركلة جزاء"
-            null -> ""
-        }
-        return "ملعب المباراة. $user ${eng.userScore} مقابل ${eng.aiScore} $opp. الدقيقة ${eng.minute}. " +
-            "الكرة مع $team في ${eng.zone.label}.$extra"
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -99,8 +76,6 @@ class PitchView(context: Context, private val eng: MatchEngine) : View(context) 
         val score = "${eng.userScore} - ${eng.aiScore}"
         canvas.drawText(score, cx, cy + dp(5f), textPaint)
         textPaint.textSize = dp(12f)
-        val userW = textPaint.measureText(eng.userTeam.name)
-        val oppW = textPaint.measureText(eng.opponentTeam.name)
         textPaint.textAlign = Paint.Align.LEFT
         canvas.drawText(eng.userTeam.name, dp(14f), cy + dp(4f), textPaint)
         textPaint.textAlign = Paint.Align.RIGHT
