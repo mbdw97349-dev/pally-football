@@ -13,6 +13,7 @@ const rooms = new Map();
 const users = new Map();
 const friends = new Map();
 const messages = new Map();
+const pendingInvites = new Map();
 let queue = [];
 
 function makeCode() {
@@ -24,6 +25,17 @@ function send(ws, obj) { if (ws && ws.readyState === 1) { try { ws.send(JSON.str
 function pairKey(a, b) { return [a, b].sort().join('|'); }
 function lobbyMsg(room) {
   return { type: 'lobby', hostTeam: room.hostTeam, guestTeam: room.guestTeam, competition: room.competition, difficulty: room.difficulty, hostName: room.hostName, guestName: room.guestName, started: room.started };
+}
+function deliverInvites(ws, name) {
+  if (!ws || !name) return;
+  const list = pendingInvites.get(name);
+  if (!list) return;
+  pendingInvites.delete(name);
+  const now = Date.now();
+  for (const inv of list) {
+    if (now - inv.ts > 120000) continue;
+    send(ws, { type: 'invite', from: inv.from, to: name, code: inv.code });
+  }
 }
 function createRoom(hostWs, hostName) {
   const code = makeCode();
@@ -52,7 +64,11 @@ wss.on('connection', (ws) => {
     let msg;
     try { msg = JSON.parse(data.toString()); } catch (e) { return; }
     if (!msg || typeof msg.type !== 'string') return;
-    if (typeof msg.name === 'string' && msg.name.trim()) { ws.name = msg.name.trim(); users.set(ws.name, ws); }
+    if (typeof msg.name === 'string' && msg.name.trim()) {
+      ws.name = msg.name.trim();
+      users.set(ws.name, ws);
+      deliverInvites(ws, ws.name);
+    }
     switch (msg.type) {
       case 'create': createRoom(ws, msg.name || ws.name); break;
       case 'join': joinRoom(ws, msg.name || ws.name, String(msg.code || '').toUpperCase().trim()); break;
@@ -123,7 +139,7 @@ wss.on('connection', (ws) => {
       case 'add_friend': {
         const me = String(msg.name || ws.name || '').trim();
         const fr = String(msg.friend || '').trim();
-        if (!me || !fr || me === fr) { send(ws, { type: 'friends', list: [] }); return; }
+        if (!me || !fr || me === fr) { send(ws, { type: 'friends', list: friends.has(me) ? Array.from(friends.get(me)) : [] }); return; }
         if (!friends.has(me)) friends.set(me, new Set());
         if (!friends.has(fr)) friends.set(fr, new Set());
         friends.get(me).add(fr); friends.get(fr).add(me);
@@ -134,7 +150,7 @@ wss.on('connection', (ws) => {
       }
       case 'get_friends': {
         const me = String(msg.name || ws.name || '').trim();
-        if (me) users.set(me, ws);
+        if (me) { users.set(me, ws); deliverInvites(ws, me); }
         const list = friends.has(me) ? Array.from(friends.get(me)) : [];
         send(ws, { type: 'friends', list });
         break;
@@ -158,8 +174,25 @@ wss.on('connection', (ws) => {
         const from = String(msg.from || ws.name || '').trim();
         const toMsg = String(msg.to || '').trim();
         const code = String(msg.code || ws.roomCode || '').toUpperCase();
+        if (!from || !toMsg || !code) return;
         const tws = users.get(toMsg);
-        if (tws && tws.readyState === 1) send(tws, { type: 'invite', from, to: toMsg, code });
+        if (tws && tws.readyState === 1) {
+          send(tws, { type: 'invite', from, to: toMsg, code });
+          send(ws, { type: 'invite_sent', to: toMsg, online: true });
+        } else {
+          const list = pendingInvites.get(toMsg) || [];
+          list.push({ from, code, ts: Date.now() });
+          pendingInvites.set(toMsg, list.slice(-5));
+          send(ws, { type: 'invite_sent', to: toMsg, online: false });
+        }
+        break;
+      }
+      case 'invite_reply': {
+        const from = String(msg.from || ws.name || '').trim();
+        const toMsg = String(msg.to || '').trim();
+        if (!from || !toMsg) return;
+        const tws = users.get(toMsg);
+        if (tws && tws.readyState === 1) send(tws, { type: 'invite_reply', from, to: toMsg, accept: !!msg.accept });
         break;
       }
     }
@@ -180,6 +213,10 @@ setInterval(() => {
   const now = Date.now();
   for (const [code, room] of Array.from(rooms.entries())) {
     if (now - room.updated > 30 * 60 * 1000) rooms.delete(code);
+  }
+  for (const [name, list] of Array.from(pendingInvites.entries())) {
+    const keep = list.filter((i) => now - i.ts <= 120000);
+    if (keep.length) pendingInvites.set(name, keep); else pendingInvites.delete(name);
   }
   queue = queue.filter((q) => q.readyState === 1);
   wss.clients.forEach((ws) => {
