@@ -21,6 +21,8 @@ jobs:
           python3 -m pip install --quiet numpy imageio-ffmpeg || true
           python3 tools/apply_v2026_4.py
           python3 tools/patch_v2026_5.py
+          python3 -c "import base64,gzip; raw=''.join(open('tools/v6b64_%d.txt'%i).read() for i in (1,2,3)).replace('\\n',''); open('tools/patch_v2026_6.py','wb').write(gzip.decompress(base64.b64decode(raw)))"
+          python3 tools/patch_v2026_6.py
 
       - name: Build real stadium sounds (CC0/CC-BY recordings)
         run: python3 tools/build_real_sounds.py
