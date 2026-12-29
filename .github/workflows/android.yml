@@ -17,8 +17,11 @@ jobs:
 
       - name: Apply v2026.4 update (code, squads data, music, signing config)
         run: |
-          python3 -m pip install --quiet numpy || true
+          python3 -m pip install --quiet numpy imageio-ffmpeg || true
           python3 tools/apply_v2026_4.py
+
+      - name: Build real stadium sounds (CC0/CC-BY recordings)
+        run: python3 tools/build_real_sounds.py
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
