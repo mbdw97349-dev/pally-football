@@ -159,16 +159,16 @@ class MainActivity : Activity() {
 
         Commentary.language = commentaryLang
         speaker = Speaker(this)
-        if (!prefs.contains("voice_v2")) {
-            // older builds switched commentary off whenever TalkBack was on
+        if (!prefs.contains("voice_v3")) {
+            // force commentary ON once for v2026.3 (older builds could leave it off)
             voiceEnabled = true
-            prefs.edit().putBoolean("voice", true).putBoolean("voice_v2", true).apply()
+            prefs.edit().putBoolean("voice", true).putBoolean("voice_v2", true).putBoolean("voice_v3", true).apply()
         } else {
             voiceEnabled = prefs.getBoolean("voice", true)
         }
         speaker.ttsEnabled = voiceEnabled
         speaker.setCommentaryLanguage(commentaryLang)
-        speaker.onAnnounce = { text -> content.announceForAccessibility(text) }
+        speaker.onAnnounce = null
         speaker.onUtteranceFinished = { onSpeechUtteranceDone() }
         speaker.init()
 
@@ -205,7 +205,8 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (speaker.initFailed) speaker.retryInit()
+        speaker.ttsEnabled = voiceEnabled
+        if (speaker.initFailed || (!speaker.initDone && !speaker.isInitializing)) speaker.retryInit()
         val inMatch = engine != null || shootout != null || onlinePhase == "match"
         if (inMatch) sound.startMatchAmbience() else sound.startMusic()
     }
@@ -347,20 +348,24 @@ class MainActivity : Activity() {
     }
 
     private fun voiceStatusText(): String {
-        if (!voiceEnabled) return "التعليق الصوتي متوقف. اضغط زر التعليق الصوتي لتشغيله."
-        if (!speaker.initDone) return "جاري تجهيز صوت التعليق..."
-        if (commentaryLang == "ar") {
-            if (speaker.arabicAvailable) return "صوت التعليق العربي جاهز."
-            return "صوت التعليق العربي غير متوفر على هذا الجهاز. حمّل بيانات الصوت العربي: الإعدادات في الهاتف، ثم اللغة والإدخال، ثم تحويل النص إلى كلام، ثم تثبيت بيانات الصوت، واختر العربية، ثم اضغط إعادة المحاولة."
+        if (!voiceEnabled || !speaker.ttsEnabled) {
+            return "التعليق الصوتي متوقف. اضغط زر التعليق الصوتي لتشغيله."
         }
-        return if (speaker.otherAvailable) "صوت التعليق بلغة ${langLabel()} جاهز." else "صوت التعليق بلغة ${langLabel()} غير متوفر على هذا الجهاز."
+        if (!speaker.initDone) return "جاري تجهيز صوت التعليق..."
+        val head = if (commentaryLang == "ar") {
+            if (speaker.arabicAvailable) "صوت التعليق العربي جاهز." else "صوت التعليق العربي غير متوفر على هذا الجهاز."
+        } else {
+            if (speaker.otherAvailable) "صوت التعليق بلغة ${langLabel()} جاهز." else "صوت التعليق بلغة ${langLabel()} غير متوفر على هذا الجهاز."
+        }
+        val diag = "التشخيص: المحرك ${speaker.diagEngine}، التهيئة ${speaker.diagInitStatus}، العربية ${speaker.arabicAvailable}، نتيجة اللغة ${speaker.diagLanguageResult}، نتيجة الصوت ${speaker.diagVoiceResult}، اسم الصوت ${speaker.diagVoiceName.ifEmpty { "غير محدد" }}، النطق ${speaker.diagSpeakResult}، مفعل ${voiceEnabled}، الصوت مفعل ${speaker.ttsEnabled}، الخطأ ${speaker.diagError.ifEmpty { "لا يوجد" }}"
+        return "$head $diag"
     }
 
     private fun voiceProblemMessage(): String? {
         if (!voiceEnabled) return null
         if (!speaker.initDone) return null
         if (commentaryLang == "ar" && !speaker.arabicAvailable) {
-            return "تنبيه: صوت التعليق العربي غير مثبت على الجهاز. افتح إعدادات الهاتف، ثم اللغة والإدخال، ثم تحويل النص إلى كلام، ثم تثبيت بيانات الصوت، واختر العربية، ثم أعد فتح اللعبة."
+            return "تنبيه: صوت التعليق العربي غير مثبت على الجهاز. افتح إعدادات الهاتف، ثم اللغة والإدخال، ثم تحويل النص إلى كلام، ثم تثبيت بيانات الصوت، واختر العربية، ثم اضغط إعادة تشغيل محرك الصوت في الإعدادات."
         }
         return null
     }
@@ -372,8 +377,18 @@ class MainActivity : Activity() {
             return
         }
         val ok = speaker.say("تجربة صوت التعليق. هذا هو صوت المعلق في المباراة", true)
-        if (!ok) {
-            val msg = voiceStatusText()
+        if (ok) {
+            val msg = "تم إرسال صوت الاختبار إلى محرك الصوت: ${speaker.diagEngine}"
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+            handler.postDelayed({
+                if (!speaker.arabicAvailable) {
+                    val problem = voiceStatusText()
+                    Toast.makeText(this, problem, Toast.LENGTH_LONG).show()
+                    content.announceForAccessibility(problem)
+                }
+            }, 3000L)
+        } else {
+            val msg = "تعذر تشغيل صوت التعليق. ${voiceStatusText()}"
             Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
             content.announceForAccessibility(msg)
         }
@@ -433,7 +448,7 @@ class MainActivity : Activity() {
                 sayNow("التعليق الصوتي ${if (voiceEnabled) "مفعل" else "متوقف"}")
             }
             addButton("فحص صوت التعليق", "تجربة صوت المعلق والتأكد من توفر الصوت العربي على الجهاز") { testVoice() }
-            if (voiceEnabled && commentaryLang == "ar" && !speaker.arabicAvailable) {
+            if (voiceEnabled && !speaker.arabicAvailable) {
                 addButton("إعادة محاولة تشغيل صوت التعليق", "البحث من جديد عن صوت عربي على الجهاز") {
                     speaker.retryInit()
                     sayNow("جاري إعادة المحاولة")
@@ -728,6 +743,7 @@ class MainActivity : Activity() {
         )
         engine = eng
         matchFinishedHandler = onFinished
+        if (!speaker.initDone && !speaker.isInitializing) speaker.init()
         stopSpeech()
         buildMatchUi()
         sound.startMatchAmbience()
