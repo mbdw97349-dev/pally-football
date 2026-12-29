@@ -52,7 +52,7 @@ class Speaker(context: Context) {
     private var currentLang = "ar"
 
     private var initializing = false
-    private var initFailed = false
+    var initFailed = false
     private var enginesToTry: List<String?> = listOf(null)
     private var attemptIndex = 0
     private var initToken = 0
@@ -146,12 +146,6 @@ class Speaker(context: Context) {
                     val pkg = si.serviceInfo?.packageName ?: continue
                     if (!list.contains(pkg)) list.add(pkg)
                 }
-            }
-        } catch (e: Exception) {
-        }
-        try {
-            for (e in TextToSpeech.getEngines()) {
-                if (!list.contains(e)) list.add(e)
             }
         } catch (e: Exception) {
         }
