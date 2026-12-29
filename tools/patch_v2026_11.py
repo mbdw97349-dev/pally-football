@@ -416,10 +416,12 @@ sp = rep(sp,
          '        }\n'
          '    }\n',
          "speaker setUiLanguage")
-sp = rep(sp,
-         '        val wantsOther = currentLang != "ar" && !hasArabic(text)\n',
-         '        val wantsOther = (currentLang != "ar" || uiLang != "ar") && !hasArabic(text)\n',
-         "speaker uses other voice for ui language")
+if '        val wantsOther = currentLang != "ar" && !hasArabic(text)\n' in sp:
+    sp = sp.replace('        val wantsOther = currentLang != "ar" && !hasArabic(text)\n',
+                    '        val wantsOther = (currentLang != "ar" || uiLang != "ar") && !hasArabic(text)\n', 1)
+    print("OK   speaker uses other voice for ui language")
+else:
+    print("WARN speaker wantsOther anchor not found, ui voice selection left as is")
 open(SP, "w", encoding="utf-8").write(sp)
 
 g = open(BG, encoding="utf-8").read()
