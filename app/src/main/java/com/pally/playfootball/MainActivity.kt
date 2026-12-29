@@ -23,6 +23,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
@@ -51,7 +52,14 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val speechQueue = ArrayDeque<SpeechItem>()
     private var speechRunning = false
+    private var awaitingTts = false
     private var onSpeechIdle: (() -> Unit)? = null
+    private val ttsTimeoutRunnable = Runnable {
+        if (awaitingTts) {
+            awaitingTts = false
+            runNextSpeech()
+        }
+    }
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
     private var difficulty = Difficulty.MEDIUM
@@ -151,10 +159,17 @@ class MainActivity : Activity() {
 
         Commentary.language = commentaryLang
         speaker = Speaker(this)
-        voiceEnabled = prefs.getBoolean("voice", !speaker.talkBackOn)
+        if (!prefs.contains("voice_v2")) {
+            // older builds switched commentary off whenever TalkBack was on
+            voiceEnabled = true
+            prefs.edit().putBoolean("voice", true).putBoolean("voice_v2", true).apply()
+        } else {
+            voiceEnabled = prefs.getBoolean("voice", true)
+        }
         speaker.ttsEnabled = voiceEnabled
         speaker.setCommentaryLanguage(commentaryLang)
         speaker.onAnnounce = { text -> content.announceForAccessibility(text) }
+        speaker.onUtteranceFinished = { onSpeechUtteranceDone() }
         speaker.init()
 
         Squads.load(this)
@@ -190,6 +205,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (speaker.initFailed) speaker.retryInit()
         val inMatch = engine != null || shootout != null || onlinePhase == "match"
         if (inMatch) sound.startMatchAmbience() else sound.startMusic()
     }
@@ -266,6 +282,7 @@ class MainActivity : Activity() {
         handler.removeCallbacksAndMessages(null)
         speechQueue.clear()
         speechRunning = false
+        awaitingTts = false
         onSpeechIdle = null
         speaker.stop()
         sound.setDucked(false)
@@ -281,10 +298,17 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun estimateSpeechMs(item: SpeechItem): Long {
+        var delay = 600L + item.text.length * 65L
+        if (item.cue == SoundCue.ROAR) delay += 500L
+        return delay.coerceIn(700L, 30000L)
+    }
+
     private fun runNextSpeech() {
         val item = speechQueue.removeFirstOrNull()
         if (item == null) {
             speechRunning = false
+            awaitingTts = false
             sound.setDucked(false)
             val cb = onSpeechIdle
             onSpeechIdle = null
@@ -292,10 +316,24 @@ class MainActivity : Activity() {
             return
         }
         sound.playCue(item.cue)
-        speaker.say(item.text)
-        var delay = 850L + item.text.length * 70L
-        if (item.cue == SoundCue.ROAR) delay += 500L
-        handler.postDelayed({ runNextSpeech() }, delay)
+        val est = estimateSpeechMs(item)
+        val started = speaker.say(item.text)
+        if (started) {
+            // wait for the engine to finish the line; the timeout is only a safety net
+            awaitingTts = true
+            handler.removeCallbacks(ttsTimeoutRunnable)
+            handler.postDelayed(ttsTimeoutRunnable, est * 2 + 4000L)
+        } else {
+            awaitingTts = false
+            handler.postDelayed({ runNextSpeech() }, est)
+        }
+    }
+
+    private fun onSpeechUtteranceDone() {
+        if (!awaitingTts) return
+        awaitingTts = false
+        handler.removeCallbacks(ttsTimeoutRunnable)
+        handler.postDelayed({ runNextSpeech() }, 120L)
     }
 
     private fun enqueueEvents(events: List<MatchEvent>) {
@@ -305,7 +343,40 @@ class MainActivity : Activity() {
     }
 
     private fun sayNow(text: String) {
-        speaker.say(text)
+        speaker.say(text, flush = true)
+    }
+
+    private fun voiceStatusText(): String {
+        if (!voiceEnabled) return "التعليق الصوتي متوقف. اضغط زر التعليق الصوتي لتشغيله."
+        if (!speaker.initDone) return "جاري تجهيز صوت التعليق..."
+        if (commentaryLang == "ar") {
+            if (speaker.arabicAvailable) return "صوت التعليق العربي جاهز."
+            return "صوت التعليق العربي غير متوفر على هذا الجهاز. حمّل بيانات الصوت العربي: الإعدادات في الهاتف، ثم اللغة والإدخال، ثم تحويل النص إلى كلام، ثم تثبيت بيانات الصوت، واختر العربية، ثم اضغط إعادة المحاولة."
+        }
+        return if (speaker.otherAvailable) "صوت التعليق بلغة ${langLabel()} جاهز." else "صوت التعليق بلغة ${langLabel()} غير متوفر على هذا الجهاز."
+    }
+
+    private fun voiceProblemMessage(): String? {
+        if (!voiceEnabled) return null
+        if (!speaker.initDone) return null
+        if (commentaryLang == "ar" && !speaker.arabicAvailable) {
+            return "تنبيه: صوت التعليق العربي غير مثبت على الجهاز. افتح إعدادات الهاتف، ثم اللغة والإدخال، ثم تحويل النص إلى كلام، ثم تثبيت بيانات الصوت، واختر العربية، ثم أعد فتح اللعبة."
+        }
+        return null
+    }
+
+    private fun testVoice() {
+        if (!voiceEnabled) {
+            Toast.makeText(this, "التعليق الصوتي متوقف من الإعدادات", Toast.LENGTH_SHORT).show()
+            sayNow("التعليق الصوتي متوقف. اضغط زر التعليق الصوتي لتشغيله")
+            return
+        }
+        val ok = speaker.say("تجربة صوت التعليق. هذا هو صوت المعلق في المباراة", true)
+        if (!ok) {
+            val msg = voiceStatusText()
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            content.announceForAccessibility(msg)
+        }
     }
 
     private fun langLabel(): String = when (commentaryLang) {
@@ -350,6 +421,8 @@ class MainActivity : Activity() {
     private fun showSettings() {
         setScreen {
             addHeader("الإعدادات", 26f)
+            val voiceStatus = voiceStatusText()
+            addInfo(voiceStatus)
             addButton("مستوى الصعوبة: ${difficulty.label}", "مستوى الصعوبة الحالي ${difficulty.label}. اضغط للتغيير") { cycleDifficulty() }
             addButton("لغة المعلق: ${langLabel()}", "لغة المعلق الحالية ${langLabel()}. اضغط للتغيير") { cycleLanguage() }
             addButton("التعليق الصوتي: ${if (voiceEnabled) "مفعل" else "متوقف"}", "تبديل التعليق الصوتي") {
@@ -358,6 +431,13 @@ class MainActivity : Activity() {
                 prefs.edit().putBoolean("voice", voiceEnabled).apply()
                 showSettings()
                 sayNow("التعليق الصوتي ${if (voiceEnabled) "مفعل" else "متوقف"}")
+            }
+            addButton("فحص صوت التعليق", "تجربة صوت المعلق والتأكد من توفر الصوت العربي على الجهاز") { testVoice() }
+            if (voiceEnabled && commentaryLang == "ar" && !speaker.arabicAvailable) {
+                addButton("إعادة محاولة تشغيل صوت التعليق", "البحث من جديد عن صوت عربي على الجهاز") {
+                    speaker.retryInit()
+                    sayNow("جاري إعادة المحاولة")
+                }
             }
             addButton("المؤثرات الصوتية: ${if (sfxEnabled) "مفعلة" else "مطفأة"}", "تبديل المؤثرات الصوتية") {
                 sfxEnabled = !sfxEnabled
@@ -603,6 +683,8 @@ class MainActivity : Activity() {
         status.text = statusText(eng)
         content.addView(status)
         matchStatusView = status
+        val voiceProblem = voiceProblemMessage()
+        if (voiceProblem != null) addInfo(voiceProblem)
 
         val sp = eng.pendingSetPiece
         if (sp != null) {
@@ -661,6 +743,11 @@ class MainActivity : Activity() {
             onSpeechIdle = { setActionButtonsEnabled(true) }
         }
         enqueueEvents(startEvents)
+        if (!speechRunning) {
+            val cb = onSpeechIdle
+            onSpeechIdle = null
+            cb?.invoke()
+        }
     }
 
     private fun onAction(action: Action) {
