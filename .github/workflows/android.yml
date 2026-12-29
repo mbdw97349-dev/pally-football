@@ -25,6 +25,7 @@ jobs:
           python3 tools/patch_v2026_6.py || true
           python3 -c "import base64,gzip; raw=open('tools/v6b64_4.txt').read().replace('\\n',''); open('tools/patch_v2026_6b.py','wb').write(gzip.decompress(base64.b64decode(raw)))"
           python3 tools/patch_v2026_6b.py
+          python3 tools/patch_v2026_7.py
 
       - name: Build real stadium sounds (CC0/CC-BY recordings)
         run: python3 tools/build_real_sounds.py
