@@ -134,7 +134,7 @@ class SoundFx(private val context: Context) {
         } catch (e: Exception) {
         }
         try {
-            excited?.let { if (!it.isPlaying) start() }
+            excited?.let { if (!it.isPlaying) it.start() }
         } catch (e: Exception) {
         }
         applyVolumes()
@@ -147,7 +147,7 @@ class SoundFx(private val context: Context) {
         } catch (e: Exception) {
         }
         try {
-            excited?.let { if (it.isPlaying) pause() }
+            excited?.let { if (it.isPlaying) it.pause() }
         } catch (e: Exception) {
         }
         if (musicWanted && musicEnabled) startMusic()
