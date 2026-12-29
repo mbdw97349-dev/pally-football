@@ -5,7 +5,7 @@ ROOT = os.path.dirname(HERE)
 MA = os.path.join(ROOT, "app", "src", "main", "java", "com", "pally", "playfootball", "MainActivity.kt")
 s = open(MA, encoding="utf-8").read()
 
-# 1) add the 2D PitchView to the match screen
+# 1) add the 2D PitchView to the match screen (visual only, decorative)
 if "PitchView(this, eng)" not in s:
     marker = "        matchStatusView = status\n        val voiceProblem = voiceProblemMessage()"
     repl = ("        matchStatusView = status\n"
@@ -20,6 +20,16 @@ if "PitchView(this, eng)" not in s:
         print("PitchView added to match screen")
     else:
         print("WARN match UI marker not found")
+
+# visual status line (score/time at top) is for sighted players only
+if "status.importantForAccessibility" not in s:
+    old_status = "        status.text = statusText(eng)\n        content.addView(status)"
+    new_status = ("        status.text = statusText(eng)\n"
+                  "        status.importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO\n"
+                  "        content.addView(status)")
+    if old_status in s:
+        s = s.replace(old_status, new_status, 1)
+        print("visual status line marked decorative")
 
 # 2) speak the full refereeing crew including VAR and AVAR
 old_ref = 'sayNow("حكم المباراة: ${c.referee}. الحكمان المساعدان: ${c.assistant1} و ${c.assistant2}. الحكم الرابع: ${c.fourth}")'
