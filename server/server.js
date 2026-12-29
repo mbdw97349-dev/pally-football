@@ -3,7 +3,38 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 
 const PORT = process.env.PORT || 8080;
+
+// Lightweight usage counter (in memory, resets when the server restarts).
+// A player is identified by a persistent install/device id if the app sends one;
+// otherwise by account name, or by a generated per-connection session id.
+const seenPlayers = new Map(); // playerId -> firstSeen ms
+const dailyPlayers = new Map(); // YYYY-MM-DD -> Set of playerId
+let roomsCreated = 0;
+function dayKey(ts) { return new Date(ts).toISOString().slice(0, 10); }
+function trackPlayer(id) {
+  if (!id) return;
+  const now = Date.now();
+  if (!seenPlayers.has(id)) seenPlayers.set(id, now);
+  const k = dayKey(now);
+  let set = dailyPlayers.get(k);
+  if (!set) { set = new Set(); dailyPlayers.set(k, set); }
+  set.add(id);
+  if (dailyPlayers.size > 14) {
+    for (const key of Array.from(dailyPlayers.keys())) if (key < dayKey(now - 13 * 86400000)) dailyPlayers.delete(key);
+  }
+}
+function statsSnapshot() {
+  const today = dailyPlayers.get(dayKey(Date.now()));
+  return { totalPlayers: seenPlayers.size, playersToday: today ? today.size : 0, roomsCreated };
+}
+
 const server = http.createServer((req, res) => {
+  const url = (req.url || '/').split('?')[0];
+  if (url === '/stats') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*' });
+    res.end(JSON.stringify(statsSnapshot()));
+    return;
+  }
   res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
   res.end('Play Football 2026 online server is running\n');
 });
@@ -44,6 +75,7 @@ function createRoom(hostWs, hostName) {
   const code = makeCode();
   const room = { code, host: hostWs, guest: null, hostTeam: null, guestTeam: null, competition: '', difficulty: 'MEDIUM', hostName: hostName || '', guestName: '', started: false, lastState: null, updated: Date.now() };
   rooms.set(code, room);
+  roomsCreated++;
   hostWs.roomCode = code; hostWs.role = 'host';
   send(hostWs, { type: 'room', code, role: 'host' });
   return room;
@@ -69,6 +101,7 @@ function authenticate(ws, name) {
   ws.name = name;
   ws.authed = true;
   users.set(name, ws);
+  trackPlayer('acct:' + name);
   deliverInvites(ws, name);
 }
 function registerAccount(ws, msg) {
@@ -107,11 +140,17 @@ wss.on('connection', (ws) => {
   ws.isAlive = true;
   ws.name = '';
   ws.authed = false;
+  ws.sessionId = 'sess:' + crypto.randomBytes(8).toString('hex');
+  trackPlayer(ws.sessionId);
   ws.on('ping', () => { ws.isAlive = true; });
   ws.on('message', (data) => {
     let msg;
     try { msg = JSON.parse(data.toString()); } catch (e) { return; }
     if (!msg || typeof msg.type !== 'string') return;
+    // Persistent install/device id sent by newer app versions, if present.
+    const devId = typeof msg.installId === 'string' ? msg.installId.trim().slice(0, 64)
+      : (typeof msg.deviceId === 'string' ? msg.deviceId.trim().slice(0, 64) : '');
+    if (devId) { ws.installId = devId; trackPlayer('dev:' + devId); }
     if (msg.type === 'register') { registerAccount(ws, msg); return; }
     if (msg.type === 'login') { loginAccount(ws, msg); return; }
     if (msg.type === 'logout') { logoutAccount(ws); return; }
@@ -120,6 +159,7 @@ wss.on('connection', (ws) => {
       if (!ws.authed) {
         ws.name = nm;
         users.set(nm, ws);
+        trackPlayer('name:' + nm);
         deliverInvites(ws, nm);
       }
     }
