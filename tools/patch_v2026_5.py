@@ -2,6 +2,16 @@
 import os, re
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+
+# Enable R8 minify + resource shrinking + proguard rules
+BG = os.path.join(ROOT, "app", "build.gradle.kts")
+g = open(BG, encoding="utf-8").read()
+if "isMinifyEnabled = false" in g:
+    g = g.replace("isMinifyEnabled = false",
+                  "isMinifyEnabled = true\n            isShrinkResources = true\n            proguardFiles(getDefaultProguardFile(\"proguard-android-optimize.txt\"), \"proguard-rules.pro\")", 1)
+    open(BG, "w", encoding="utf-8").write(g)
+    print("R8 minify + shrinkResources enabled")
+
 MA = os.path.join(ROOT, "app", "src", "main", "java", "com", "pally", "playfootball", "MainActivity.kt")
 s = open(MA, encoding="utf-8").read()
 
