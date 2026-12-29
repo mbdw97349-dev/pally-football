@@ -1,14 +1,28 @@
 package com.pally.playfootball
 
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
 import android.view.accessibility.AccessibilityManager
 import java.util.Locale
 
+/**
+ * Arabic (and other language) match commentator built on Android TextToSpeech.
+ *
+ * Robustness notes:
+ *  - waits for the engine init callback before speaking; retries on a second
+ *    engine (Google TTS) when the default engine has no Arabic voice data;
+ *  - reports availability through [initDone] / [arabicAvailable] so the UI can
+ *    show a clear Arabic message when the phone has no Arabic speech data;
+ *  - every utterance has an id and completion is reported through
+ *    [onUtteranceFinished] so the caller can queue lines in sync with speech.
+ */
 class Speaker(context: Context) {
 
     private val appContext: Context = context.applicationContext
@@ -20,11 +34,20 @@ class Speaker(context: Context) {
     private var otherOk = false
     private var otherLang = "en"
     private var currentLang = "ar"
+    private var triedGoogle = false
+    private var lastUtteranceId = ""
+    var initFailed = false
     var ttsEnabled = true
     var onAnnounce: ((String) -> Unit)? = null
+    var onUtteranceFinished: (() -> Unit)? = null
 
     private val am = appContext.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val speechAttrs: AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
 
     val talkBackOn: Boolean
         get() = try {
@@ -33,35 +56,194 @@ class Speaker(context: Context) {
             false
         }
 
+    /** True once the Arabic engine finished initialising (successfully or not). */
+    val initDone: Boolean
+        get() = readyAr || initFailed
+
+    val arabicAvailable: Boolean
+        get() = readyAr && arabicOk
+
+    val otherAvailable: Boolean
+        get() = readyOther && otherOk
+
     fun init() {
+        readyAr = false
+        arabicOk = false
+        initFailed = false
+        triedGoogle = false
+        try {
+            ttsAr?.shutdown()
+        } catch (e: Exception) {
+        }
+        ttsAr = null
         try {
             ttsAr = TextToSpeech(appContext) { status ->
-                if (status == TextToSpeech.SUCCESS) {
-                    mainHandler.post { configureAr() }
-                }
+                mainHandler.post { handleInit(status, false) }
             }
         } catch (e: Exception) {
             ttsAr = null
+            markFailed()
+        }
+    }
+
+    /** Re-run engine initialisation when the user installed voice data meanwhile. */
+    fun retryInit() {
+        if (arabicAvailable) return
+        init()
+    }
+
+    private fun handleInit(status: Int, google: Boolean) {
+        if (status != TextToSpeech.SUCCESS) {
+            if (!google && !triedGoogle) {
+                startGoogleEngine()
+            } else {
+                markFailed()
+            }
+            return
+        }
+        configureAr()
+    }
+
+    private fun startGoogleEngine() {
+        triedGoogle = true
+        try {
+            ttsAr?.shutdown()
+        } catch (e: Exception) {
+        }
+        ttsAr = null
+        try {
+            ttsAr = TextToSpeech(appContext, { status ->
+                mainHandler.post { handleInit(status, true) }
+            }, "com.google.android.tts")
+        } catch (e: Exception) {
+            ttsAr = null
+            markFailed()
+        }
+    }
+
+    private fun markFailed() {
+        readyAr = false
+        arabicOk = false
+        initFailed = true
+    }
+
+    private fun attachListener(e: TextToSpeech) {
+        try {
+            e.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {
+                }
+
+                override fun onDone(utteranceId: String?) {
+                    finished(utteranceId)
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    finished(utteranceId)
+                }
+
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                    finished(utteranceId)
+                }
+
+                override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                    finished(utteranceId)
+                }
+            })
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun finished(utteranceId: String?) {
+        if (utteranceId == null || utteranceId.isEmpty()) return
+        mainHandler.post {
+            if (utteranceId == lastUtteranceId) {
+                lastUtteranceId = ""
+                onUtteranceFinished?.invoke()
+            }
         }
     }
 
     private fun configureAr() {
-        val e = ttsAr ?: return
-        val candidates = listOf(
-            Locale("ar", "SY"), Locale("ar", "SA"), Locale("ar", "EG"),
-            Locale("ar", "AE"), Locale("ar", "MA"), Locale("ar")
-        )
-        for (loc in candidates) {
-            val r = e.setLanguage(loc)
-            if (r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED) {
-                arabicOk = true
-                break
+        val e = ttsAr
+        if (e == null) {
+            markFailed()
+            return
+        }
+        attachListener(e)
+        try {
+            e.setAudioAttributes(speechAttrs)
+        } catch (ex: Exception) {
+        }
+
+        // 1) pick an explicit Arabic voice when the engine lists any
+        var best: Voice? = null
+        var bestScore = -1
+        try {
+            val voices = e.voices
+            if (voices != null) {
+                val pref = listOf("SY", "SA", "EG", "AE", "MA", "JO", "LB", "IQ", "DZ", "TN", "LY")
+                for (v in voices) {
+                    val loc: Locale? = v.locale
+                    if (loc == null || loc.language != "ar") continue
+                    var score = 1
+                    val idx = pref.indexOf(loc.country.uppercase(Locale.US))
+                    if (idx >= 0) score += (pref.size - idx)
+                    if (!v.isNetworkConnectionRequired) score += 50
+                    score += v.quality.coerceIn(0, 500) / 100
+                    if (score > bestScore) {
+                        bestScore = score
+                        best = v
+                    }
+                }
+            }
+        } catch (ex: Exception) {
+        }
+        if (best != null) {
+            try {
+                val r = e.setVoice(best)
+                if (r == TextToSpeech.SUCCESS) arabicOk = true
+            } catch (ex: Exception) {
             }
         }
-        if (!arabicOk) e.setLanguage(Locale.getDefault())
-        e.setSpeechRate(1.02f)
-        e.setPitch(1.0f)
+
+        // 2) otherwise try Arabic locales in order of preference
+        if (!arabicOk) {
+            val candidates = listOf(
+                Locale("ar", "SY"), Locale("ar", "SA"), Locale("ar", "EG"),
+                Locale("ar", "AE"), Locale("ar", "MA"), Locale("ar")
+            )
+            for (loc in candidates) {
+                try {
+                    val r = e.setLanguage(loc)
+                    if (r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED) {
+                        arabicOk = true
+                        break
+                    }
+                } catch (ex: Exception) {
+                }
+            }
+        }
+
+        // 3) no Arabic in the default engine: try the Google TTS engine once
+        if (!arabicOk && !triedGoogle) {
+            startGoogleEngine()
+            return
+        }
+
+        if (!arabicOk) {
+            try {
+                e.setLanguage(Locale.getDefault())
+            } catch (ex: Exception) {
+            }
+        }
+        try {
+            e.setSpeechRate(1.05f)
+            e.setPitch(1.0f)
+        } catch (ex: Exception) {
+        }
         readyAr = true
+        initFailed = false
     }
 
     fun setCommentaryLanguage(lang: String) {
@@ -90,6 +272,11 @@ class Speaker(context: Context) {
 
     private fun applyOtherLocale() {
         val e = ttsOther ?: return
+        attachListener(e)
+        try {
+            e.setAudioAttributes(speechAttrs)
+        } catch (ex: Exception) {
+        }
         val loc = when (otherLang) {
             "fr" -> Locale.FRANCE
             "es" -> Locale("es", "ES")
@@ -106,7 +293,7 @@ class Speaker(context: Context) {
             val r2 = e.setLanguage(fallback)
             otherOk = r2 != TextToSpeech.LANG_MISSING_DATA && r2 != TextToSpeech.LANG_NOT_SUPPORTED
         }
-        e.setSpeechRate(1.02f)
+        e.setSpeechRate(1.05f)
         e.setPitch(1.0f)
         readyOther = true
     }
@@ -124,25 +311,58 @@ class Speaker(context: Context) {
         return b
     }
 
-    fun say(text: String) {
-        if (text.isBlank()) return
+    /**
+     * Speaks [text]. Returns true when the speech engine accepted the line
+     * (its completion arrives later through [onUtteranceFinished]); returns
+     * false when speech is unavailable and [onAnnounce] was used instead.
+     */
+    fun say(text: String, flush: Boolean = false): Boolean {
+        if (text.isBlank()) return false
         val wantsOther = currentLang != "ar" && !hasArabic(text)
+        val id = "p" + System.nanoTime()
+        var accepted = false
         if (wantsOther) {
-            if (ttsEnabled && readyOther && otherOk) {
-                ttsOther?.speak(text, TextToSpeech.QUEUE_ADD, params(), "k" + System.nanoTime())
-            } else {
-                onAnnounce?.invoke(text)
+            val e = ttsOther
+            if (ttsEnabled && readyOther && otherOk && e != null) {
+                try {
+                    lastUtteranceId = id
+                    val res = e.speak(
+                        text,
+                        if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD,
+                        params(),
+                        id
+                    )
+                    accepted = res == TextToSpeech.SUCCESS
+                } catch (ex: Exception) {
+                    accepted = false
+                }
             }
-            return
-        }
-        if (ttsEnabled && readyAr && arabicOk) {
-            ttsAr?.speak(text, TextToSpeech.QUEUE_ADD, params(), "k" + System.nanoTime())
         } else {
+            val e = ttsAr
+            if (ttsEnabled && readyAr && arabicOk && e != null) {
+                try {
+                    lastUtteranceId = id
+                    val res = e.speak(
+                        text,
+                        if (flush) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD,
+                        params(),
+                        id
+                    )
+                    accepted = res == TextToSpeech.SUCCESS
+                } catch (ex: Exception) {
+                    accepted = false
+                }
+            }
+        }
+        if (!accepted) {
+            lastUtteranceId = ""
             onAnnounce?.invoke(text)
         }
+        return accepted
     }
 
     fun stop() {
+        lastUtteranceId = ""
         try {
             ttsAr?.stop()
         } catch (e: Exception) {
@@ -154,6 +374,7 @@ class Speaker(context: Context) {
     }
 
     fun release() {
+        lastUtteranceId = ""
         try {
             ttsAr?.stop()
             ttsAr?.shutdown()
@@ -168,5 +389,7 @@ class Speaker(context: Context) {
         ttsOther = null
         readyAr = false
         readyOther = false
+        arabicOk = false
+        otherOk = false
     }
 }

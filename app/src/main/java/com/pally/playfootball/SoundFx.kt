@@ -52,9 +52,9 @@ class SoundFx(private val context: Context) {
         when (cue) {
             SoundCue.KICK -> play(kickId, 0.85f)
             SoundCue.WHISTLE -> play(whistleId, 0.9f)
-            SoundCue.ROAR -> play(roarId, 1.0f)
-            SoundCue.OOH -> play(oohId, 0.65f)
-            SoundCue.BOO -> play(booId, 0.6f)
+            SoundCue.ROAR -> play(roarId, 0.86f)
+            SoundCue.OOH -> play(oohId, 0.6f)
+            SoundCue.BOO -> play(booId, 0.55f)
             SoundCue.NONE -> { }
         }
     }
@@ -134,7 +134,7 @@ class SoundFx(private val context: Context) {
         } catch (e: Exception) {
         }
         try {
-            excited?.let { if (!it.isPlaying) it.start() }
+            excited?.let { if (!it.isPlaying) start() }
         } catch (e: Exception) {
         }
         applyVolumes()
@@ -147,7 +147,7 @@ class SoundFx(private val context: Context) {
         } catch (e: Exception) {
         }
         try {
-            excited?.let { if (it.isPlaying) it.pause() }
+            excited?.let { if (it.isPlaying) pause() }
         } catch (e: Exception) {
         }
         if (musicWanted && musicEnabled) startMusic()
@@ -164,10 +164,10 @@ class SoundFx(private val context: Context) {
     }
 
     private fun applyVolumes() {
-        val duck = if (ducked) 0.30f else 1.0f
+        val duck = if (ducked) 0.32f else 1.0f
         val on = sfxEnabled && matchActive
-        val calmVol = if (on) (0.50f - 0.22f * intensity) * duck else 0f
-        val excVol = if (on) (((intensity - 0.45f).coerceAtLeast(0f) / 0.55f) * 0.62f * duck) else 0f
+        val calmVol = if (on) (0.42f - 0.20f * intensity) * duck else 0f
+        val excVol = if (on) (((intensity - 0.45f).coerceAtLeast(0f) / 0.55f) * 0.55f * duck) else 0f
         try {
             calm?.setVolume(calmVol, calmVol)
         } catch (e: Exception) {

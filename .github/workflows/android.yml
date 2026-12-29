@@ -15,6 +15,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Apply pending speech patch
+        run: |
+          if [ -f tools/patch_speech_2026.py ]; then
+            python3 tools/patch_speech_2026.py
+            if ! git diff --quiet; then
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git add -A
+              git rm -q tools/patch_speech_2026.py
+              git commit -m "Apply TTS/crowd update to MainActivity.kt (voice on by default, synced commentary queue, voice status in Settings)"
+              git push origin HEAD:main
+            fi
+          fi
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
