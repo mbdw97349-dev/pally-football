@@ -138,7 +138,6 @@ wss.on('connection', (ws) => {
           send(ws, lobbyMsg(room));
         } else {
           queue.push(ws);
-          send(ws, { type: 'room_wait' });
           send(ws, { type: 'queue' });
         }
         break;
