@@ -1,4 +1,5 @@
 const http = require('http');
+const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 
 const PORT = process.env.PORT || 8080;
@@ -8,12 +9,14 @@ const server = http.createServer((req, res) => {
 });
 const wss = new WebSocketServer({ server });
 
-const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const rooms = new Map();
 const users = new Map();
 const friends = new Map();
 const messages = new Map();
 const pendingInvites = new Map();
+// In-game accounts: name -> { salt, hash }. Kept in memory, so they reset when the server restarts.
+const accounts = new Map();
 let queue = [];
 
 function makeCode() {
@@ -56,18 +59,69 @@ function joinRoom(ws, name, code) {
   send(ws, lobbyMsg(room));
 }
 
+function hashPassword(password, salt) {
+  return crypto.pbkdf2Sync(password, salt, 10000, 32, 'sha256').toString('hex');
+}
+function cleanName(raw) {
+  return String(raw == null ? '' : raw).trim().slice(0, 20);
+}
+function authenticate(ws, name) {
+  ws.name = name;
+  ws.authed = true;
+  users.set(name, ws);
+  deliverInvites(ws, name);
+}
+function registerAccount(ws, msg) {
+  const name = cleanName(msg.name);
+  const password = String(msg.password == null ? '' : msg.password);
+  if (name.length < 2) { send(ws, { type: 'auth_error', reason: 'bad_name' }); return; }
+  if (password.length < 4) { send(ws, { type: 'auth_error', reason: 'bad_password' }); return; }
+  if (accounts.has(name)) { send(ws, { type: 'auth_error', reason: 'name_taken' }); return; }
+  const salt = crypto.randomBytes(16).toString('hex');
+  accounts.set(name, { salt, hash: hashPassword(password, salt) });
+  authenticate(ws, name);
+  send(ws, { type: 'auth_ok', name });
+}
+function loginAccount(ws, msg) {
+  const name = cleanName(msg.name);
+  const password = String(msg.password == null ? '' : msg.password);
+  const acc = accounts.get(name);
+  if (!acc) { send(ws, { type: 'auth_error', reason: 'no_account' }); return; }
+  const h = Buffer.from(hashPassword(password, acc.salt), 'hex');
+  const want = Buffer.from(acc.hash, 'hex');
+  if (h.length !== want.length || !crypto.timingSafeEqual(h, want)) {
+    send(ws, { type: 'auth_error', reason: 'wrong_password' });
+    return;
+  }
+  authenticate(ws, name);
+  send(ws, { type: 'auth_ok', name });
+}
+function logoutAccount(ws) {
+  if (ws.name && users.get(ws.name) === ws) users.delete(ws.name);
+  ws.name = '';
+  ws.authed = false;
+  send(ws, { type: 'logged_out' });
+}
+
 wss.on('connection', (ws) => {
   ws.isAlive = true;
   ws.name = '';
-  ws.on('pong', () => { ws.isAlive = true; });
+  ws.authed = false;
+  ws.on('ping', () => { ws.isAlive = true; });
   ws.on('message', (data) => {
     let msg;
     try { msg = JSON.parse(data.toString()); } catch (e) { return; }
     if (!msg || typeof msg.type !== 'string') return;
+    if (msg.type === 'register') { registerAccount(ws, msg); return; }
+    if (msg.type === 'login') { loginAccount(ws, msg); return; }
+    if (msg.type === 'logout') { logoutAccount(ws); return; }
     if (typeof msg.name === 'string' && msg.name.trim()) {
-      ws.name = msg.name.trim();
-      users.set(ws.name, ws);
-      deliverInvites(ws, ws.name);
+      const nm = msg.name.trim();
+      if (!ws.authed) {
+        ws.name = nm;
+        users.set(nm, ws);
+        deliverInvites(ws, nm);
+      }
     }
     switch (msg.type) {
       case 'create': createRoom(ws, msg.name || ws.name); break;
@@ -84,6 +138,7 @@ wss.on('connection', (ws) => {
           send(ws, lobbyMsg(room));
         } else {
           queue.push(ws);
+          send(ws, { type: 'room_wait' });
           send(ws, { type: 'queue' });
         }
         break;
@@ -150,7 +205,7 @@ wss.on('connection', (ws) => {
       }
       case 'get_friends': {
         const me = String(msg.name || ws.name || '').trim();
-        if (me) { users.set(me, ws); deliverInvites(ws, me); }
+        if (me) { if (!ws.authed) users.set(me, ws); deliverInvites(ws, me); }
         const list = friends.has(me) ? Array.from(friends.get(me)) : [];
         send(ws, { type: 'friends', list });
         break;
