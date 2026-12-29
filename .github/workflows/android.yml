@@ -27,6 +27,7 @@ jobs:
           python3 tools/patch_v2026_6b.py
           python3 tools/patch_v2026_7.py
           python3 tools/patch_v2026_8.py
+          python3 tools/patch_v2026_9.py
 
       - name: Build real stadium sounds (CC0/CC-BY recordings)
         run: python3 tools/build_real_sounds.py
