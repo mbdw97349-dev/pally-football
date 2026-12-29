@@ -18,6 +18,17 @@ if "fetch retry" not in s:
     open(bs, "w", encoding="utf-8").write(s)
 print("build_squads patched")
 
+# fix the v2026.4 code patch before it runs: create the scorers list with (),
+# and guard the nullable scorer from pickScorer() before adding to List<String>
+pc = os.path.join(HERE, "patch_code.py")
+if os.path.exists(pc):
+    s = open(pc, encoding="utf-8").read()
+    s = s.replace("val userScorers = mutableListOf<String>", "val userScorers = mutableListOf<String>()")
+    s = s.replace("val userScorers = mutableListOf<String>()()", "val userScorers = mutableListOf<String>()")
+    s = s.replace("userScorers.add(scorer)", "if (scorer != null) userScorers.add(scorer)")
+    open(pc, "w", encoding="utf-8").write(s)
+    print("patch_code patched")
+
 raw_dir = os.path.join(ROOT, "app", "src", "main", "res", "raw")
 os.makedirs(raw_dir, exist_ok=True)
 subprocess.run([sys.executable, os.path.join(HERE, "generate_sounds.py")])
@@ -28,6 +39,14 @@ for script in ["patch_code.py", "build_squads.py", "gen_music.py"]:
     if r.returncode != 0:
         print("FAILED", script)
         sys.exit(r.returncode)
+
+# post-fix MatchEngine in case an older patch already created a bad line
+me = os.path.join(ROOT, "app", "src", "main", "java", "com", "pally", "playfootball", "MatchEngine.kt")
+m = open(me, encoding="utf-8").read()
+m = m.replace("val userScorers = mutableListOf<String>\n", "val userScorers = mutableListOf<String>()\n")
+m = m.replace("userScorers.add(scorer)", "if (scorer != null) userScorers.add(scorer)")
+open(me, "w", encoding="utf-8").write(m)
+print("post-fixed MatchEngine")
 
 ma = os.path.join(ROOT, "app", "src", "main", "java", "com", "pally", "playfootball", "MainActivity.kt")
 t = open(ma, encoding="utf-8").read()
