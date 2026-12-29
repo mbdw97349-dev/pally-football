@@ -26,6 +26,40 @@ if "fetch retry" not in s:
     open(bs, "w", encoding="utf-8").write(s)
 print("build_squads patched")
 
+
+# --- v2026.12: current 2026-27 season squads (club page = current squad first, then the 2026-27 season page, then 2025-26) ---
+if "2026\u201327 %s season" not in s:
+    s = s.replace('titles.append("2025\u201326 %s season" % w); titles.append(w)',
+                  'titles.append("2026\u201327 %s season" % w); titles.append(w); titles.append("2025\u201326 %s season" % w)')
+    old_build = """            w = getpage(pages, r2f, "2025\u201326 %s season" % wiki)
+            if w: sq = WP.extract(w)
+            if len(sq) < 16:
+                w2 = getpage(pages, r2f, wiki)
+                if w2:
+                    sq2 = WP.extract(w2)
+                    if len(sq2) > len(sq): sq = sq2"""
+    new_build = """            w2 = getpage(pages, r2f, wiki)
+            if w2: sq = WP.extract(w2)
+            if len(sq) < 16:
+                w = getpage(pages, r2f, "2026\u201327 %s season" % wiki)
+                if w:
+                    sq1 = WP.extract(w)
+                    if len(sq1) > len(sq): sq = sq1
+            if len(sq) < 16:
+                w3 = getpage(pages, r2f, "2025\u201326 %s season" % wiki)
+                if w3:
+                    sq3 = WP.extract(w3)
+                    if len(sq3) > len(sq): sq = sq3"""
+    if old_build in s:
+        s = s.replace(old_build, new_build)
+    else:
+        print("WARN: build() squad block not found for 2026-27")
+    s = s.replace('NOTE = "ØªØ´ÙƒÙŠÙ„Ø§Øª Ù…ÙˆØ³Ù… 2025-26 Ù…Ø­Ø¯Ù‘Ø«Ø© 29 Ø¯ÙŠØ³Ù…Ø¨Ø± 2025 Ù…Ù† Ù…ØµØ§Ø¯Ø± ÙˆÙŠÙƒÙŠØ¨ÙŠØ¯ÙŠØ§. Ø£Ø³Ù…Ø§Ø¡ Ù„Ø§Ø¹Ø¨ÙŠ Ø§Ù„Ø£Ù†Ø¯ÙŠØ© Ø§Ù„Ø£ÙˆØ±ÙˆØ¨ÙŠØ© ÙˆØ§Ù„Ù…Ù†ØªØ®Ø¨Ø§Øª Ù…Ù†Ù‚ÙˆÙ„Ø© ØµÙˆØªÙŠÙ‹Ø§ Ø¥Ù„Ù‰ Ø§Ù„Ø¹Ø±Ø¨ÙŠØ©Ø› Ø¨Ø¹Ø¶ Ø§Ù„Ø£Ù†Ø¯ÙŠØ© Ø§Ù„ØµØºÙŠØ±Ø© Ù‚Ø¯ ØªÙƒÙˆÙ† ØªØ´ÙƒÙŠÙ„Ø§ØªÙ‡Ø§ Ù†Ø§Ù‚ØµØ©."',
+                  'NOTE = "تشكيلات موسم 2026-27 محدّثة 29 ديسمبر 2026 من مصادر ويكيبيديا. أسماء لاعبي الأندية الأوروبية والمنتخبات منقولة صوتيًا إلى العربية؛ بعض الأندية الصغيرة قد تكون تشكيلاتها ناقصة."')
+    s = s.replace('"season": "2025-26", "data_date": "2025-12-29"', '"season": "2026-27", "data_date": "2026-12-29"')
+    open(bs, "w", encoding="utf-8").write(s)
+    print("build_squads updated to season 2026-27")
+
 # fix the v2026.4 code patch before it runs: create the scorers list with (),
 # and guard the nullable scorer from pickScorer() before adding to List<String>
 pc = os.path.join(HERE, "patch_code.py")
