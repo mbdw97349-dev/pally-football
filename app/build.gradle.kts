@@ -11,8 +11,8 @@ android {
         applicationId = "com.pally.playfootball"
         minSdk = 24
         targetSdk = 34
-        versionCode = 2
-        versionName = "2026.2"
+        versionCode = 3
+        versionName = "2026.3"
     }
 
     buildTypes {
