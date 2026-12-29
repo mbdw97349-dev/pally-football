@@ -29,14 +29,17 @@ for script in ["patch_code.py", "build_squads.py", "gen_music.py"]:
         print("FAILED", script)
         sys.exit(r.returncode)
 
-# fix duplicate @Deprecated annotation on onBackPressed (old code already had one)
 ma = os.path.join(ROOT, "app", "src", "main", "java", "com", "pally", "playfootball", "MainActivity.kt")
 t = open(ma, encoding="utf-8").read()
+# close the onBackPressed function that the patch left unclosed
+if "confirmExitGame()\n    \n" in t:
+    t = t.replace("confirmExitGame()\n    \n", "confirmExitGame()\n    }\n", 1)
+# dedupe @Deprecated annotation
 for _ in range(3):
     t2 = re.sub(r'(@Deprecated\("Deprecated in Java"\)\s*\n)\s*@Deprecated\("Deprecated in Java"\)\s*\n', r'\1', t)
     if t2 == t:
         break
     t = t2
 open(ma, "w", encoding="utf-8").write(t)
-print("deduped annotations")
+print("post-fixed MainActivity")
 print("update applied")
