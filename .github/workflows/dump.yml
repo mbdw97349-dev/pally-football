@@ -1,0 +1,42 @@
+name: Dump patched source
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: src-dump
+
+      - name: Apply patches (same as build)
+        run: |
+          mkdir -p app/src/main/res/raw app/src/main/assets
+          python3 -m pip install --quiet numpy imageio-ffmpeg || true
+          python3 tools/apply_v2026_4.py
+          python3 tools/patch_v2026_5.py
+          python3 -c "import base64,gzip; raw=''.join(open('tools/v6b64_%d.txt'%i).read() for i in (1,2,3)).replace('\\n',''); open('tools/patch_v2026_6.py','wb').write(gzip.decompress(base64.b64decode(raw)))"
+          python3 tools/patch_v2026_6.py || true
+          python3 -c "import base64,gzip; raw=open('tools/v6b64_4.txt').read().replace('\\n',''); open('tools/patch_v2026_6b.py','wb').write(gzip.decompress(base64.b64decode(raw)))"
+          python3 tools/patch_v2026_6b.py
+          python3 tools/patch_v2026_7.py
+          mkdir -p dumped
+          cp app/src/main/java/com/pally/playfootball/MainActivity.kt dumped/MainActivity.kt
+          cp app/src/main/java/com/pally/playfootball/OnlineClient.kt dumped/OnlineClient.kt
+          cp app/build.gradle.kts dumped/build.gradle.kts
+          grep -n "versionCode\|versionName" dumped/build.gradle.kts || true
+
+      - name: Commit dumped source
+        run: |
+          git config user.name "dump-bot"
+          git config user.email "dump-bot@users.noreply.github.com"
+          git checkout -B dump-patched
+          git add -f dumped
+          git commit -m "dump patched source"
+          git push -f origin dump-patched
