@@ -4,6 +4,8 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.media.SoundPool
+import android.os.Handler
+import android.os.Looper
 
 class SoundFx(private val context: Context) {
 
@@ -33,13 +35,46 @@ class SoundFx(private val context: Context) {
     private var ducked = false
     private var matchActive = false
     private var musicWanted = false
+    private val handler = Handler(Looper.getMainLooper())
+    private var curCalm = 0f
+    private var curExc = 0f
+    private var curMusic = 0f
+    private var ramping = false
+    private val rampRunnable = object : Runnable {
+        override fun run() {
+            if (!ramping) return
+            val tCalm = targetCalm()
+            val tExc = targetExc()
+            val tMusic = targetMusic()
+            curCalm = step(curCalm, tCalm)
+            curExc = step(curExc, tExc)
+            curMusic = step(curMusic, tMusic)
+            try { calm?.setVolume(curCalm, curCalm) } catch (e: Exception) {}
+            try { excited?.setVolume(curExc, curExc) } catch (e: Exception) {}
+            try { music?.setVolume(curMusic, curMusic) } catch (e: Exception) {}
+            if (curCalm != tCalm || curExc != tExc || curMusic != tMusic) {
+                handler.postDelayed(this, 50L)
+            } else {
+                ramping = false
+            }
+        }
+    }
+
+    private fun step(cur: Float, target: Float): Float {
+        val diff = target - cur
+        return when {
+            kotlin.math.abs(diff) < 0.004f -> target
+            diff > 0f -> cur + minOf(0.055f, diff)
+            else -> cur - minOf(0.055f, -diff)
+        }
+    }
 
     fun init() {
         val attrs = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_GAME)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
-        val p = SoundPool.Builder().setMaxStreams(4).setAudioAttributes(attrs).build()
+        val p = SoundPool.Builder().setMaxStreams(8).setAudioAttributes(attrs).build()
         pool = p
         kickId = p.load(context, R.raw.kick, 1)
         whistleId = p.load(context, R.raw.whistle, 1)
@@ -102,13 +137,13 @@ class SoundFx(private val context: Context) {
                 val mp = MediaPlayer.create(context, R.raw.music_loop)
                 if (mp != null) {
                     mp.isLooping = true
-                    mp.setVolume(0.26f, 0.26f)
+                    mp.setVolume(0f, 0f)
                     music = mp
                 }
             }
             val mp2 = music
             if (mp2 != null && !mp2.isPlaying) mp2.start()
-            applyVolumes()
+            ramp()
         } catch (e: Exception) {
         }
     }
@@ -119,6 +154,8 @@ class SoundFx(private val context: Context) {
             music?.let { if (it.isPlaying) it.pause() }
         } catch (e: Exception) {
         }
+        curMusic = 0f
+        try { music?.setVolume(0f, 0f) } catch (e: Exception) {}
     }
 
     fun startMatchAmbience() {
@@ -127,21 +164,24 @@ class SoundFx(private val context: Context) {
             music?.let { if (it.isPlaying) it.pause() }
         } catch (e: Exception) {
         }
+        curMusic = 0f
         if (!sfxEnabled) return
         ensurePlayers()
         try {
-            calm?.let { if (!it.isPlaying) it.start() }
+            calm?.let { if (!it.isPlaying) { it.setVolume(0f, 0f); it.start() } }
         } catch (e: Exception) {
         }
         try {
-            excited?.let { if (!it.isPlaying) it.start() }
+            excited?.let { if (!it.isPlaying) { it.setVolume(0f, 0f); it.start() } }
         } catch (e: Exception) {
         }
-        applyVolumes()
+        ramp()
     }
 
     fun stopMatchAmbience() {
         matchActive = false
+        ramping = false
+        handler.removeCallbacks(rampRunnable)
         try {
             calm?.let { if (it.isPlaying) it.pause() }
         } catch (e: Exception) {
@@ -150,40 +190,63 @@ class SoundFx(private val context: Context) {
             excited?.let { if (it.isPlaying) it.pause() }
         } catch (e: Exception) {
         }
+        curCalm = 0f
+        curExc = 0f
+        try { calm?.setVolume(0f, 0f) } catch (e: Exception) {}
+        try { excited?.setVolume(0f, 0f) } catch (e: Exception) {}
         if (musicWanted && musicEnabled) startMusic()
     }
 
     fun setIntensity(value: Float) {
         intensity = value.coerceIn(0f, 1f)
-        applyVolumes()
+        ramp()
     }
 
     fun setDucked(value: Boolean) {
         ducked = value
-        applyVolumes()
+        ramp()
     }
 
-    private fun applyVolumes() {
-        val duck = if (ducked) 0.32f else 1.0f
+    private fun targetCalm(): Float {
+        val duck = if (ducked) 0.30f else 1.0f
         val on = sfxEnabled && matchActive
-        val calmVol = if (on) (0.42f - 0.20f * intensity) * duck else 0f
-        val excVol = if (on) (((intensity - 0.45f).coerceAtLeast(0f) / 0.55f) * 0.55f * duck) else 0f
-        try {
-            calm?.setVolume(calmVol, calmVol)
-        } catch (e: Exception) {
+        return if (on) (0.46f - 0.22f * intensity) * duck else 0f
+    }
+
+    private fun targetExc(): Float {
+        val duck = if (ducked) 0.30f else 1.0f
+        val on = sfxEnabled && matchActive
+        return if (on) (((intensity - 0.40f).coerceAtLeast(0f) / 0.60f) * 0.62f * duck) else 0f
+    }
+
+    private fun targetMusic(): Float {
+        val on = musicEnabled && musicWanted && !matchActive
+        return if (on) (if (ducked) 0.06f else 0.26f) else 0f
+    }
+
+    private fun ramp() {
+        if (ramping) return
+        if (!matchActive && targetMusic() == 0f) {
+            applyInstant()
+            return
         }
-        try {
-            excited?.setVolume(excVol, excVol)
-        } catch (e: Exception) {
-        }
-        val mv = if (musicEnabled && musicWanted && !matchActive) (if (ducked) 0.06f else 0.26f) else 0f
-        try {
-            music?.setVolume(mv, mv)
-        } catch (e: Exception) {
-        }
+        ramping = true
+        handler.removeCallbacks(rampRunnable)
+        handler.post(rampRunnable)
+    }
+
+    private fun applyInstant() {
+        curCalm = targetCalm()
+        curExc = targetExc()
+        curMusic = targetMusic()
+        try { calm?.setVolume(curCalm, curCalm) } catch (e: Exception) {}
+        try { excited?.setVolume(curExc, curExc) } catch (e: Exception) {}
+        try { music?.setVolume(curMusic, curMusic) } catch (e: Exception) {}
     }
 
     fun release() {
+        ramping = false
+        handler.removeCallbacks(rampRunnable)
         try {
             calm?.release()
         } catch (e: Exception) {
