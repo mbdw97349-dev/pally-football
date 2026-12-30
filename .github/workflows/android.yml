@@ -33,6 +33,11 @@ jobs:
           python3 tools/patch_v2026_12.py
           python3 tools/patch_v2026_13.py
           python3 tools/patch_v2026_14.py
+          curl -fsSL -o /tmp/v15_patch.b64 https://github.com/mbdw97349-dev/pally-football/releases/download/latest/PlayFootballPatch15.b64
+          curl -fsSL -o /tmp/v15_data.b64 https://github.com/mbdw97349-dev/pally-football/releases/download/latest/PlayFootballData15.b64
+          python3 -c "import base64,gzip; open('tools/patch_v2026_15.py','wb').write(gzip.decompress(base64.b64decode(open('/tmp/v15_patch.b64').read())))"
+          python3 -c "import base64,gzip,json; d=json.loads(gzip.decompress(base64.b64decode(open('/tmp/v15_data.b64').read()))); [open('tools/'+k,'w',encoding='utf-8').write(v) for k,v in d.items()]"
+          python3 tools/patch_v2026_15.py
 
       - name: Build real stadium sounds (CC0/CC-BY recordings)
         run: python3 tools/build_real_sounds.py
