@@ -1,0 +1,17 @@
+OK   default server url constant
+OK   onCreate default server url
+OK   server url screen text
+OK   reset default url button
+OK   connecting fields
+OK   connecting functions
+OK   connectOnline shows connecting screen
+OK   onOpen stops connect watch
+OK   onClosed no spam while connecting
+OK   connectOnline speech
+OK   room: keep match on rejoin, clear pending action
+OK   queue screen
+OK   friends clears pending action
+OK   error leaves connecting screen
+OK   online client rewritten
+OK   version bump 2026.8 (8)
+MISSING: 
